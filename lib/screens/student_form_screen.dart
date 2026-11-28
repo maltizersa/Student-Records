@@ -6,6 +6,7 @@ import '../services/api_exception.dart';
 import '../services/student_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
+import '../widgets/decor.dart';
 import '../widgets/feedback.dart';
 import '../widgets/loading_overlay.dart';
 
@@ -98,6 +99,17 @@ class _StudentFormScreenState extends State<StudentFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // How far the form card reaches up into the red header.
+    const overlap = 32.0;
+
+    // Keeps content readable on tablets by capping its width.
+    Widget centered(Widget child) => Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: child,
+      ),
+    );
+
     return LoadingOverlay(
       loading: _saving,
       message: _isEditing ? 'Saving changes...' : 'Adding student...',
@@ -105,98 +117,147 @@ class _StudentFormScreenState extends State<StudentFormScreen> {
         appBar: AppBar(
           title: Text(_isEditing ? 'Edit Student' : 'Add Student'),
         ),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Form(
-                    key: _formKey,
-                    autovalidateMode: _autovalidate,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _FormHeader(
-                          icon: _isEditing
-                              ? Icons.edit_note_rounded
-                              : Icons.person_add_alt_1_rounded,
-                          title: 'Student Information',
-                          subtitle: _isEditing
-                              ? 'Editing Student ID #${widget.student!.displayId}'
-                              : 'All fields are required.',
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Soft circles behind everything, so empty space isn't bare.
+            const Positioned.fill(child: PageDecor()),
+            SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Red header, continuing down from the app bar.
+                    Container(
+                      clipBehavior: Clip.antiAlias,
+                      decoration: const BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.vertical(
+                          bottom: Radius.circular(28),
                         ),
-                        const SizedBox(height: 20),
-                        if (_error != null) ...[
-                          ErrorBanner(message: _error!),
-                          const SizedBox(height: 16),
+                      ),
+                      child: Stack(
+                        children: [
+                          const Positioned.fill(
+                            child: HeaderDecor(belowAppBar: true),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              20,
+                              8,
+                              20,
+                              26 + overlap,
+                            ),
+                            child: centered(
+                              Appear(
+                                child: _FormHeader(
+                                  icon: _isEditing
+                                      ? Icons.edit_note_rounded
+                                      : Icons.person_add_alt_1_rounded,
+                                  title: 'Student Information',
+                                  subtitle: _isEditing
+                                      ? 'Editing Student ID #${widget.student!.displayId}'
+                                      : 'All fields are required.',
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
-                        TextFormField(
-                          controller: _firstName,
-                          decoration: const InputDecoration(
-                            labelText: 'First name',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
-                          ),
-                          textCapitalization: TextCapitalization.words,
-                          textInputAction: TextInputAction.next,
-                          validator: (value) =>
-                              validateName(value, 'First name'),
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _lastName,
-                          decoration: const InputDecoration(
-                            labelText: 'Last name',
-                            prefixIcon: Icon(Icons.badge_outlined),
-                          ),
-                          textCapitalization: TextCapitalization.words,
-                          textInputAction: TextInputAction.next,
-                          validator: (value) =>
-                              validateName(value, 'Last name'),
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _age,
-                          decoration: const InputDecoration(
-                            labelText: 'Age',
-                            prefixIcon: Icon(Icons.cake_outlined),
-                          ),
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(3),
-                          ],
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _submit(),
-                          validator: validateAge,
-                        ),
-                        const SizedBox(height: 24),
-                        FilledButton(
-                          onPressed: _submit,
-                          child: Text(
-                            _isEditing ? 'Save Changes' : 'Add Student',
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                    // Pulled up so it sits across the header's bottom edge.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: centered(
+                        Transform.translate(
+                          offset: const Offset(0, -overlap),
+                          child: Appear(
+                            index: 1,
+                            child: Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: AppColors.border),
+                                boxShadow: AppShadows.floating,
+                              ),
+                              child: _buildForm(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildForm() {
+    return Form(
+      key: _formKey,
+      autovalidateMode: _autovalidate,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_error != null) ...[
+            ErrorBanner(message: _error!),
+            const SizedBox(height: 16),
+          ],
+          TextFormField(
+            controller: _firstName,
+            decoration: const InputDecoration(
+              labelText: 'First name',
+              prefixIcon: Icon(Icons.person_outline_rounded),
+            ),
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            validator: (value) => validateName(value, 'First name'),
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: _lastName,
+            decoration: const InputDecoration(
+              labelText: 'Last name',
+              prefixIcon: Icon(Icons.badge_outlined),
+            ),
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            validator: (value) => validateName(value, 'Last name'),
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: _age,
+            decoration: const InputDecoration(
+              labelText: 'Age',
+              prefixIcon: Icon(Icons.cake_outlined),
+            ),
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(3),
+            ],
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _submit(),
+            validator: validateAge,
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: _submit,
+            child: Text(_isEditing ? 'Save Changes' : 'Add Student'),
+          ),
+        ],
       ),
     );
   }
 }
 
+/// Icon, title and subtitle, centered on the red header.
 class _FormHeader extends StatelessWidget {
   const _FormHeader({
     required this.icon,
@@ -210,39 +271,40 @@ class _FormHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       children: [
         Container(
-          width: 46,
-          height: 46,
+          width: 60,
+          height: 60,
           decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Icon(icon, color: AppColors.primary),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textDark,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textMuted,
-                ),
+            color: Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.white.withValues(alpha: 0.22),
+                spreadRadius: 6,
               ),
             ],
+          ),
+          child: Icon(icon, color: AppColors.primary, size: 28),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          subtitle,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13.5,
+            color: Colors.white.withValues(alpha: 0.8),
           ),
         ),
       ],

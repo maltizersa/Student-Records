@@ -4,6 +4,7 @@ import '../models/student.dart';
 import '../services/api_exception.dart';
 import '../services/student_api.dart';
 import '../theme/app_theme.dart';
+import '../widgets/decor.dart';
 import '../widgets/delete_student_dialog.dart';
 import '../widgets/feedback.dart';
 import '../widgets/loading_overlay.dart';
@@ -127,8 +128,24 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           if (!didPop && !busy) Navigator.of(context).pop(_changed);
         },
         child: Scaffold(
-          appBar: AppBar(title: const Text('Student Details')),
-          body: SafeArea(child: _buildBody()),
+          appBar: AppBar(
+            title: const Text('Student Details'),
+            // Flat bottom when the red profile header continues below it.
+            shape: _student == null || _loading
+                ? const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(24),
+                    ),
+                  )
+                : null,
+          ),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              const Positioned.fill(child: PageDecor()),
+              SafeArea(child: _buildBody()),
+            ],
+          ),
         ),
       ),
     );
@@ -162,122 +179,176 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     }
 
     final student = _student!;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    // How far the info tiles reach up into the red header.
+    const overlap = 34.0;
+
+    // Keeps content readable on tablets by capping its width.
+    Widget centered(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Panel(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 28,
-                ),
-                child: Column(
-                  children: [
-                    StudentAvatar(student: student, size: 84),
-                    const SizedBox(height: 14),
-                    Text(
-                      student.fullName,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Student ID #${student.displayId}',
-                      style: const TextStyle(color: AppColors.textMuted),
-                    ),
-                    const SizedBox(height: 12),
-                    Pill(label: '${student.age} years old'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              _Panel(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
-                child: Column(
-                  children: [
-                    _InfoRow(
-                      icon: Icons.tag_rounded,
-                      label: 'Student ID',
-                      value: '${student.id}',
-                    ),
-                    const Divider(height: 1, color: AppColors.border),
-                    _InfoRow(
-                      icon: Icons.person_outline_rounded,
-                      label: 'First name',
-                      value: student.firstName,
-                    ),
-                    const Divider(height: 1, color: AppColors.border),
-                    _InfoRow(
-                      icon: Icons.badge_outlined,
-                      label: 'Last name',
-                      value: student.lastName,
-                    ),
-                    const Divider(height: 1, color: AppColors.border),
-                    _InfoRow(
-                      icon: Icons.cake_outlined,
-                      label: 'Age',
-                      value: '${student.age}',
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _edit,
-                icon: const Icon(Icons.edit_rounded),
-                label: const Text('Edit Student'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _delete,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  side: const BorderSide(color: AppColors.danger),
-                ),
-                icon: const Icon(Icons.delete_outline_rounded),
-                label: const Text('Delete Student'),
-              ),
-            ],
-          ),
+          child: child,
         ),
       ),
     );
-  }
-}
 
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child, required this.padding});
-
-  final Widget child;
-  final EdgeInsets padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Red profile header, continuing down from the app bar.
+          Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: const BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+            ),
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                const Positioned.fill(child: HeaderDecor(belowAppBar: true)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 30 + overlap),
+                  child: _buildProfile(student),
+                ),
+              ],
+            ),
+          ),
+          // Info as a 2 x 2 grid of tiles, pulled up across the header's
+          // bottom edge. The tiles appear one after another.
+          centered(
+            Transform.translate(
+              offset: const Offset(0, -overlap),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Appear(
+                          index: 1,
+                          child: _InfoTile(
+                            icon: Icons.tag_rounded,
+                            label: 'Student ID',
+                            value: '${student.id}',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Appear(
+                          index: 2,
+                          child: _InfoTile(
+                            icon: Icons.person_outline_rounded,
+                            label: 'First name',
+                            value: student.firstName,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Appear(
+                          index: 3,
+                          child: _InfoTile(
+                            icon: Icons.badge_outlined,
+                            label: 'Last name',
+                            value: student.lastName,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Appear(
+                          index: 4,
+                          child: _InfoTile(
+                            icon: Icons.cake_outlined,
+                            label: 'Age',
+                            value: '${student.age}',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // The pulled-up tiles already leave [overlap] of space above.
+          centered(
+            Appear(
+              index: 5,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _edit,
+                    icon: const Icon(Icons.edit_rounded),
+                    label: const Text('Edit Student'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _delete,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.danger,
+                      backgroundColor: AppColors.surface,
+                      side: BorderSide(
+                        color: AppColors.danger.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete Student'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
-      child: child,
+    );
+  }
+
+  /// Avatar, name, ID and age on the red header.
+  Widget _buildProfile(Student student) {
+    return Appear(
+      child: Column(
+        children: [
+          StudentAvatar(student: student, size: 92, onRed: true),
+          const SizedBox(height: 20),
+          Text(
+            student.fullName,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Student ID #${student.displayId}',
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.8)),
+          ),
+          const SizedBox(height: 12),
+          Pill(
+            label: '${student.age} years old',
+            color: AppColors.primary,
+            background: Colors.white,
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
+/// One fact about the student: icon, small label and the value.
+class _InfoTile extends StatelessWidget {
+  const _InfoTile({
     required this.icon,
     required this.label,
     required this.value,
@@ -289,23 +360,40 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      child: Row(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+        boxShadow: AppShadows.floating,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: AppColors.primary),
-          const SizedBox(width: 12),
-          Text(label, style: const TextStyle(color: AppColors.textMuted)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                color: AppColors.textDark,
-              ),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 19, color: AppColors.primary),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textDark,
             ),
           ),
         ],

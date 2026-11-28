@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/student.dart';
 import '../services/api_exception.dart';
 import '../services/student_api.dart';
 import '../theme/app_theme.dart';
+import '../widgets/decor.dart';
 import '../widgets/delete_student_dialog.dart';
 import '../widgets/feedback.dart';
 import '../widgets/loading_overlay.dart';
@@ -178,69 +180,83 @@ class _StudentListScreenState extends State<StudentListScreen> {
     return LoadingOverlay(
       loading: _loading || _busyMessage != null,
       message: _busyMessage ?? 'Loading students...',
-      child: Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: RefreshIndicator(
-            // Return right away so the overlay shows progress instead of the
-            // pull-down spinner.
-            onRefresh: () async => unawaited(_refresh()),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Keep content readable on wide screens by capping its width.
-                const maxContentWidth = 1000.0;
-                final width = constraints.maxWidth;
-                final side = width > maxContentWidth + 32
-                    ? (width - maxContentWidth) / 2
-                    : 16.0;
-
-                return CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(side, 16, side, 0),
-                      sliver: SliverList.list(
-                        children: [
-                          _Header(onRefresh: _refresh),
-                          const SizedBox(height: 20),
-                          _SummaryCard(
-                            total: countUnknown ? null : _students.length,
-                            search: _SearchField(
-                              controller: _search,
-                              enabled: _students.isNotEmpty,
-                              onChanged: (value) =>
-                                  setState(() => _query = value),
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                          _SectionTitle(
-                            title: searching
-                                ? 'Search Results'
-                                : 'All Students',
-                            count: countUnknown ? null : visible.length,
-                            showHints: !_loading && _students.isNotEmpty,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                      ),
-                    ),
-                    _buildContent(visible, width, side),
-                  ],
-                );
-              },
-            ),
+      // Dark status bar icons once the red header scrolls away.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: Scaffold(
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Soft circles behind everything, so empty space isn't bare.
+              const Positioned.fill(child: PageDecor()),
+              _buildList(countUnknown, visible, searching),
+            ],
           ),
-        ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _addStudent,
-          icon: const Icon(Icons.person_add_alt_1_rounded),
-          label: const Text('Add Student'),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _addStudent,
+            icon: const Icon(Icons.person_add_alt_1_rounded),
+            label: const Text('Add Student'),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildContent(List<Student> visible, double width, double side) {
+  Widget _buildList(bool countUnknown, List<Student> visible, bool searching) {
+    return SafeArea(
+      // The red header runs up behind the status bar.
+      top: false,
+      bottom: false,
+      child: RefreshIndicator(
+        edgeOffset: MediaQuery.paddingOf(context).top,
+        // Return right away so the overlay shows progress instead of
+        // the pull-down spinner.
+        onRefresh: () async => unawaited(_refresh()),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Keep content readable on wide screens by capping its
+            // width.
+            const maxContentWidth = 1000.0;
+            final width = constraints.maxWidth;
+            final side = width > maxContentWidth + 32
+                ? (width - maxContentWidth) / 2
+                : 16.0;
+
+            return CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _Header(
+                    side: side,
+                    onRefresh: _refresh,
+                    total: countUnknown ? null : _students.length,
+                    search: _SearchField(
+                      controller: _search,
+                      enabled: _students.isNotEmpty,
+                      onChanged: (value) => setState(() => _query = value),
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(side, 24, side, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _SectionTitle(
+                      title: searching ? 'Search Results' : 'All Students',
+                      count: countUnknown ? null : visible.length,
+                      showHints: !_loading && _students.isNotEmpty,
+                    ),
+                  ),
+                ),
+                _buildContent(visible, side),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContent(List<Student> visible, double side) {
     // The loading overlay covers the screen during the first load.
     if (_loading) return const SliverToBoxAdapter();
     if (_error != null && _students.isEmpty) {
@@ -280,47 +296,59 @@ class _StudentListScreenState extends State<StudentListScreen> {
       );
     }
 
-    Widget card(Student student) => StudentCard(
-      student: student,
-      onView: () => _viewStudent(student),
-      onEdit: () => _editStudent(student),
-      onDelete: () => _deleteStudent(student),
-    );
-    // Extra bottom space so the floating button never covers the last card.
-    final padding = EdgeInsets.fromLTRB(side, 0, side, 100);
-
-    // Phones: one column. Tablets/desktop: a card grid.
-    if (width < 640) {
-      return SliverPadding(
-        padding: padding,
-        sliver: SliverList.separated(
-          itemCount: visible.length,
-          itemBuilder: (_, i) => card(visible[i]),
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-        ),
-      );
-    }
+    // Tiles: two per row on phones (even at 320px), more on wider screens.
+    // Taller when the user picked bigger text, so nothing gets cut off.
     final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
     return SliverPadding(
-      padding: padding,
+      // Extra bottom space so the floating button never covers a tile.
+      padding: EdgeInsets.fromLTRB(side, 0, side, 100),
       sliver: SliverGrid.builder(
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 420,
-          mainAxisExtent: 78 * textScale,
+          maxCrossAxisExtent: 240,
+          mainAxisExtent: 180 * textScale,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
         ),
         itemCount: visible.length,
-        itemBuilder: (_, i) => card(visible[i]),
+        itemBuilder: (_, i) {
+          final student = visible[i];
+          // Tiles slide in one after another.
+          return Appear(
+            key: ValueKey('appear-${student.id}'),
+            index: i,
+            child: StudentCard(
+              student: student,
+              onView: () => _viewStudent(student),
+              onEdit: () => _editStudent(student),
+              onDelete: () => _deleteStudent(student),
+            ),
+          );
+        },
       ),
     );
   }
 }
 
+/// Red header: greeting, title, refresh and the student total, with the
+/// search bar sitting across its bottom edge.
 class _Header extends StatelessWidget {
-  const _Header({required this.onRefresh});
+  const _Header({
+    required this.side,
+    required this.onRefresh,
+    required this.total,
+    required this.search,
+  });
 
+  /// Horizontal padding, so everything lines up with the tiles below.
+  final double side;
   final VoidCallback onRefresh;
+
+  /// Null shows "--" (still loading, or the first load failed).
+  final int? total;
+  final Widget search;
+
+  /// How much of the search bar hangs below the red header.
+  static const _below = 26.0;
 
   @override
   Widget build(BuildContext context) {
@@ -330,39 +358,74 @@ class _Header extends StatelessWidget {
         : hour < 18
         ? 'Good afternoon'
         : 'Good evening';
+    final top = MediaQuery.paddingOf(context).top;
 
-    return Row(
+    return Stack(
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$greeting,',
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 2),
-              const Text(
-                'Student Records',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
-              ),
-            ],
+        const Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: _below,
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            // White status bar icons on top of the red.
+            value: SystemUiOverlayStyle.light,
+            child: ClipRRect(
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+              child: ColoredBox(color: AppColors.primary, child: HeaderDecor()),
+            ),
           ),
         ),
-        Material(
-          color: AppColors.surface,
-          shape: const CircleBorder(side: BorderSide(color: AppColors.border)),
-          child: IconButton(
-            tooltip: 'Refresh',
-            onPressed: onRefresh,
-            icon: const Icon(Icons.refresh_rounded, color: AppColors.primary),
+        Padding(
+          padding: EdgeInsets.fromLTRB(side, top + 20, side, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$greeting,',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.white.withValues(alpha: 0.8),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Student Records',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Material(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: 'Refresh',
+                      onPressed: onRefresh,
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              _SummaryCard(total: total),
+              const SizedBox(height: 22),
+              search,
+            ],
           ),
         ),
       ],
@@ -370,70 +433,58 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// The student total, as a see-through strip on the red header.
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.total, required this.search});
+  const _SummaryCard({required this.total});
 
   /// Null shows "--" (still loading, or the first load failed).
   final int? total;
-  final Widget search;
+
+  static const _totalStyle = TextStyle(
+    fontSize: 26,
+    height: 1.1,
+    fontWeight: FontWeight.w800,
+    color: Colors.white,
+  );
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(14, 12, 18, 12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primary, AppColors.primaryDark],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(Icons.groups_rounded, color: Colors.white),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Total Students',
-                      style: TextStyle(color: Colors.white70, fontSize: 13),
-                    ),
-                    Text(
-                      total == null ? '--' : '$total',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Container(
+            width: 42,
+            height: 42,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.groups_rounded,
+              color: AppColors.primary,
+              size: 22,
+            ),
           ),
-          const SizedBox(height: 16),
-          search,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Total Students',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Colors.white.withValues(alpha: 0.9),
+              ),
+            ),
+          ),
+          if (total == null)
+            const Text('--', style: _totalStyle)
+          else
+            CountUpText(value: total!, style: _totalStyle),
         ],
       ),
     );
@@ -454,36 +505,44 @@ class _SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       borderSide: BorderSide.none,
     );
 
-    return TextField(
-      controller: controller,
-      enabled: enabled,
-      onChanged: onChanged,
-      textInputAction: TextInputAction.search,
-      // Hide the keyboard when tapping anywhere else (e.g. a result).
-      onTapOutside: (_) => FocusScope.of(context).unfocus(),
-      decoration: InputDecoration(
-        hintText: 'Search by name or ID',
-        prefixIcon: const Icon(Icons.search_rounded),
-        suffixIcon: controller.text.isEmpty
-            ? null
-            : IconButton(
-                tooltip: 'Clear search',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () {
-                  controller.clear();
-                  onChanged('');
-                },
-              ),
-        fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(vertical: 14),
-        border: border,
-        enabledBorder: border,
-        disabledBorder: border,
-        focusedBorder: border,
+    // White search bar with a soft shadow, floating on the header's edge.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: AppShadows.floating,
+      ),
+      child: TextField(
+        controller: controller,
+        enabled: enabled,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        // Hide the keyboard when tapping anywhere else (e.g. a result).
+        onTapOutside: (_) => FocusScope.of(context).unfocus(),
+        decoration: InputDecoration(
+          hintText: 'Search by name or ID',
+          prefixIcon: const Icon(Icons.search_rounded),
+          prefixIconColor: AppColors.primary,
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged('');
+                  },
+                ),
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(vertical: 15),
+          border: border,
+          enabledBorder: border,
+          disabledBorder: border,
+          focusedBorder: border,
+        ),
       ),
     );
   }
@@ -514,6 +573,7 @@ class _SectionTitle extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
                 color: AppColors.textDark,
               ),
             ),
@@ -521,8 +581,8 @@ class _SectionTitle extends StatelessWidget {
               const SizedBox(width: 8),
               Pill(
                 label: '$count',
-                color: AppColors.primary,
-                background: AppColors.primary.withValues(alpha: 0.1),
+                color: Colors.white,
+                background: AppColors.primary,
               ),
             ],
           ],
